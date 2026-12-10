@@ -1183,7 +1183,7 @@ async function handlePending(request: Request, env: Env): Promise<Response> {
     return new Response("unauthorized", { status: 401 });
   }
   const row = await db.popPendingFood(env.DB);
-  if (!row) return new Response("", { status: 204 });
+  if (!row) return new Response(null, { status: 204 });
   // Audit is best-effort: the pending row is already popped, so a dispatch-log failure must
   // never 500 the response — the food would be lost without ever reaching Log by JSON.
   try {
@@ -1212,7 +1212,7 @@ async function handlePendingWater(request: Request, env: Env): Promise<Response>
   } catch {
     return new Response("", { status: 500 });
   }
-  if (ml == null) return new Response("", { status: 204 });
+  if (ml == null) return new Response(null, { status: 204 });
   return new Response(String(ml), { status: 200, headers: { "Content-Type": "text/plain" } });
 }
 
@@ -1232,7 +1232,7 @@ async function handlePendingWeight(request: Request, env: Env): Promise<Response
   } catch {
     return new Response("", { status: 500 });
   }
-  if (kg == null) return new Response("", { status: 204 });
+  if (kg == null) return new Response(null, { status: 204 });
   return new Response(String(parseFloat(kg.toFixed(3))), { status: 200, headers: { "Content-Type": "text/plain" } });
 }
 
@@ -1247,7 +1247,7 @@ async function handlePendingBatch(request: Request, env: Env): Promise<Response>
     return new Response("unauthorized", { status: 401 });
   }
   const row = await db.claimPendingBatch(env.DB);
-  if (!row) return new Response("", { status: 204 });
+  if (!row) return new Response(null, { status: 204 });
   // pop=1: delete the batch as it's served so the iOS Shortcut needs no separate /ack-batch
   // call (removes the fragile batch_id-in-URL step). Trade-off: a crash mid-loop loses the
   // rest of the batch instead of re-serving it — acceptable for single-user meal logging.
