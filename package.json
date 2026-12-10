@@ -8,12 +8,10 @@
   },
   "type": "module",
   "scripts": {
-    "deploy": "wrangler deploy",
-    "dev": "wrangler dev",
-    "db:init": "wrangler d1 execute macrofactor --file=./schema.sql --remote",
-    "db:init:local": "wrangler d1 execute macrofactor --file=./schema.sql --local",
+    "build": "esbuild src/node/server.ts --bundle --platform=node --format=esm --target=node22 --packages=external --sourcemap --outfile=dist/node/server.js",
+    "start": "node --enable-source-maps dist/node/server.js",
+    "dev": "tsx watch src/node/server.ts",
     "ingest": "node scripts/ingest.mjs",
-    "cf-typegen": "wrangler types",
     "type-check": "tsc --noEmit",
     "doc-drift": "node scripts/doc-drift.mjs"
   },

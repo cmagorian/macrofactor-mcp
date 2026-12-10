@@ -10,3 +10,10 @@ worker-configuration.d.ts
 .superpowers/
 .gstack/
 *.csv
+dist/
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+k8s/secret.yaml
