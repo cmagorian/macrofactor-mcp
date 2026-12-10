@@ -3,13 +3,10 @@ kind: Ingress
 metadata:
   name: macrofactor-mcp
   annotations:
-    cert-manager.io/cluster-issuer: REPLACE_CLUSTER_ISSUER
-
-    # Read by ingress-nginx only. Other controllers ignore them.
-    nginx.ingress.kubernetes.io/proxy-body-size: "64m"
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+    # HTTPS only, so the token in the URL never travels in plain text.
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
 spec:
-  ingressClassName: REPLACE_INGRESS_CLASS
+  ingressClassName: traefik
   tls:
     - hosts: [macrofactor.example.com]
       secretName: macrofactor-tls

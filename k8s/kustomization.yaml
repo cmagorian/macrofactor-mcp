@@ -10,5 +10,5 @@ resources:
   - cronjob.yaml
 images:
   - name: macrofactor-mcp
-    newName: REPLACE_REGISTRY/macrofactor-mcp
+    newName: zot.cluster.local:5000/macrofactor/macrofactor-mcp
     newTag: "0.1.0"

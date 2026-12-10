@@ -1,0 +1,11 @@
+# Raises Traefik's request read timeout from 60s to 120s on k3s.
+# Left out of kustomization.yaml because it affects every app behind Traefik and restarts it.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    additionalArguments:
+      - --entryPoints.websecure.transport.respondingTimeouts.readTimeout=120s

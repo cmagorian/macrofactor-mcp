@@ -17,3 +17,5 @@ dist/
 *.db-shm
 *.db-wal
 k8s/secret.yaml
+*.pem
+*.key

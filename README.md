@@ -184,29 +184,28 @@ npx wrangler secret put PUSHCUT_PR_WEBHOOK_URL
 
 The server is a plain Node.js process with a SQLite file. Run **one replica**.
 
-Fill in these placeholders first.
+The manifests target k3s with Traefik, `local-path` storage and a zot registry.
 
-| Placeholder | File | Notes |
-|---|---|---|
-| `REPLACE_REGISTRY` | `k8s/kustomization.yaml` | Where you push the image |
-| `REPLACE_STORAGE_CLASS` | `k8s/pvc.yaml` | Block or local storage, **not NFS** |
-| `REPLACE_INGRESS_CLASS` | `k8s/ingress.yaml` | e.g. `traefik`, `nginx` |
-| `macrofactor.example.com` | `k8s/ingress.yaml` | Your hostname, in both places |
-| `REPLACE_CLUSTER_ISSUER` | `k8s/ingress.yaml` | cert-manager issuer |
+| Setting | Value |
+|---|---|
+| Hostname | Replace `macrofactor.example.com` in `k8s/ingress.yaml`, in both places |
+| TLS | You create the `macrofactor-tls` secret (step 3) |
+| Storage | `local-path` keeps the data on one node, and deleting the PVC deletes the data |
 
-Without cert-manager, delete that annotation and create the `macrofactor-tls` secret yourself with
-`kubectl create secret tls`.
+`kubectl delete -k k8s/` deletes the PVC too. Don't move the volume to NFS, because SQLite in WAL mode
+isn't safe there.
 
 ### 1. Build and push the image
 
-Match `--platform` to your nodes.
+`<registry-address>` is the address of zot as your machine reaches it. Docker must list it as an
+insecure registry if zot serves plain HTTP. The cluster pulls the same image as `zot.cluster.local:5000`.
 
 ```bash
-docker build --platform linux/amd64 -t <registry>/macrofactor-mcp:0.1.0 .
+docker build --platform linux/amd64 -t <registry-address>/macrofactor/macrofactor-mcp:0.1.0 .
 ```
 
 ```bash
-docker push <registry>/macrofactor-mcp:0.1.0
+docker push <registry-address>/macrofactor/macrofactor-mcp:0.1.0
 ```
 
 ### 2. Create the secret
@@ -226,10 +225,23 @@ Add `--from-literal=PUSHCUT_WEBHOOK_URL=...` and friends for logging and PR push
 kubectl -n macrofactor get secret macrofactor-secrets -o jsonpath='{.data.MCP_TOKEN}' | base64 -d
 ```
 
-### 3. Deploy
+### 3. Add the certificate and deploy
+
+The certificate must cover your hostname and be trusted by the machine that runs Claude.
+
+```bash
+kubectl -n macrofactor create secret tls macrofactor-tls --cert=fullchain.pem --key=privkey.pem
+```
 
 ```bash
 kubectl apply -k k8s/
+```
+
+Traefik stops reading a request after 60s. If large uploads from a slow link fail, raise the limit to
+120s. This restarts Traefik and affects every app behind it.
+
+```bash
+kubectl apply -f k8s/traefik-timeout.optional.yaml
 ```
 
 A CronJob calls `POST /cron/pr-check` daily at 08:00 UTC.
