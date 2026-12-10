@@ -38,6 +38,9 @@ spec:
 
           # The pod refuses to start without these two.
           env:
+            # Required on NFS, where WAL can corrupt the database.
+            - name: SQLITE_JOURNAL_MODE
+              value: DELETE
             - name: INGEST_SECRET
               valueFrom:
                 secretKeyRef: { name: macrofactor-secrets, key: INGEST_SECRET }
@@ -72,6 +75,6 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: macrofactor-data
+            claimName: macrofactor-data-nfs
         - name: tmp
           emptyDir: {}

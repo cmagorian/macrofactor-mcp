@@ -28,12 +28,23 @@ let forward;
 let created = false;
 let work;
 
+// nfs-client retains volumes. Mark the test's own volume for removal with its claim.
+function releaseVolume() {
+  try {
+    const volume = k("get", "pvc", "macrofactor-data-nfs", "-o", "jsonpath={.spec.volumeName}").trim();
+    if (volume) kubectl(["patch", "pv", volume, "-p", '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}']);
+  } catch (e) {
+    console.log(`could not mark the test volume for removal: ${e.message}`);
+  }
+}
+
 function cleanup() {
   forward?.close();
   if (work) rmSync(work, { recursive: true, force: true });
   if (!created) return;
   created = false;
   if (process.env.MF_E2E_KEEP) return console.log(`kept namespace ${NAMESPACE}`);
+  releaseVolume();
   kubectl(["delete", "namespace", NAMESPACE, "--wait=false"]);
   console.log(`deleted namespace ${NAMESPACE}`);
 }
@@ -97,6 +108,11 @@ await test("cluster end to end", async (t) => {
 
     // Nothing below can run without a deployment.
     if (!target.url) return;
+
+    await t.test("keeps the database on NFS without WAL", () => {
+      assert.match(k("exec", DEPLOYMENT, "--", "sh", "-c", "grep ' /data ' /proc/mounts"), / nfs4? /);
+      assert.match(k("logs", DEPLOYMENT), /journal DELETE/);
+    });
 
     await t.test("runs as a non-root user", () => {
       assert.equal(k("exec", DEPLOYMENT, "--", "id", "-u").trim(), "1000");

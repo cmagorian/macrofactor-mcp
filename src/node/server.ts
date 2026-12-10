@@ -8,13 +8,15 @@ import worker, { type Env } from "../index";
 import { D1Database } from "./d1";
 
 const DB_PATH = process.env.DB_PATH || "/data/macrofactor.db";
+const JOURNAL_MODE = process.env.SQLITE_JOURNAL_MODE || "WAL";
+if (JOURNAL_MODE !== "WAL" && JOURNAL_MODE !== "DELETE") throw new Error("SQLITE_JOURNAL_MODE must be WAL or DELETE");
 const PORT = Number(process.env.PORT || 8080);
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const MAX_DISCARD_BYTES = 2 * MAX_BODY_BYTES;
 const SHUTDOWN_TIMEOUT_MS = 25_000;
 
 mkdirSync(dirname(DB_PATH), { recursive: true });
-const db = new D1Database(DB_PATH);
+const db = new D1Database(DB_PATH, JOURNAL_MODE);
 
 // Resolves from both src/node and dist/node.
 db.applySchema(readFileSync(new URL("../../schema.sql", import.meta.url), "utf8"));
@@ -133,7 +135,7 @@ const server = createServer((req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`listening on :${PORT}, database ${DB_PATH}`);
+  console.log(`listening on :${PORT}, database ${DB_PATH}, journal ${JOURNAL_MODE}`);
   if (!env.INGEST_SECRET) console.warn("INGEST_SECRET is unset, so every ingest and queue endpoint returns 401");
   if (!env.MCP_TOKEN) console.warn("MCP_TOKEN is unset, so /mcp is open to anyone who can reach this server");
 });

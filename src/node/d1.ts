@@ -66,9 +66,13 @@ export class D1PreparedStatement {
 export class D1Database {
   private db: Database.Database;
 
-  constructor(path: string) {
+  // WAL needs shared memory, so a database on a network filesystem must use DELETE.
+  constructor(path: string, journalMode: "WAL" | "DELETE" = "WAL") {
     this.db = new Database(path);
-    this.db.pragma("journal_mode = WAL");
+    this.db.pragma(`journal_mode = ${journalMode}`);
+
+    // A rollback journal is only durable with a sync on every commit.
+    if (journalMode === "DELETE") this.db.pragma("synchronous = FULL");
     this.db.pragma("foreign_keys = ON");
   }
 

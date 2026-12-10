@@ -184,16 +184,16 @@ npx wrangler secret put PUSHCUT_PR_WEBHOOK_URL
 
 The server is a plain Node.js process with a SQLite file. Run **one replica**.
 
-The manifests target k3s with Traefik, `local-path` storage and a zot registry.
+The manifests target k3s with Traefik, `nfs-client` storage and a zot registry.
 
 | Setting | Value |
 |---|---|
 | Hostname | Replace `macrofactor.example.com` in `k8s/ingress.yaml`, in both places |
 | TLS | You create the `macrofactor-tls` secret (step 3) |
-| Storage | `local-path` keeps the data on one node, and deleting the PVC deletes the data |
+| Storage | `nfs-client` keeps the database on the NFS server, and keeps it if the PVC is deleted |
 
-`kubectl delete -k k8s/` deletes the PVC too. Don't move the volume to NFS, because SQLite in WAL mode
-isn't safe there.
+The Deployment sets `SQLITE_JOURNAL_MODE=DELETE`, because WAL mode isn't safe on NFS. Keep it set for any
+network storage, and keep one replica. NFS storage is not a backup.
 
 ### 1. Build and push the image
 
@@ -201,11 +201,11 @@ isn't safe there.
 insecure registry if zot serves plain HTTP. The cluster pulls the same image as `zot.cluster.local:5000`.
 
 ```bash
-docker build --platform linux/amd64 -t <registry-address>/macrofactor/macrofactor-mcp:0.1.1 .
+docker build --platform linux/amd64 -t <registry-address>/macrofactor/macrofactor-mcp:0.1.2 .
 ```
 
 ```bash
-docker push <registry-address>/macrofactor/macrofactor-mcp:0.1.1
+docker push <registry-address>/macrofactor/macrofactor-mcp:0.1.2
 ```
 
 ### 2. Create the secret
