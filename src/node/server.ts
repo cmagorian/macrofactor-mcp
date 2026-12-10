@@ -10,6 +10,7 @@ import { D1Database } from "./d1";
 const DB_PATH = process.env.DB_PATH || "/data/macrofactor.db";
 const PORT = Number(process.env.PORT || 8080);
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
+const MAX_DISCARD_BYTES = 2 * MAX_BODY_BYTES;
 const SHUTDOWN_TIMEOUT_MS = 25_000;
 
 mkdirSync(dirname(DB_PATH), { recursive: true });
@@ -73,6 +74,19 @@ function toRequest(req: IncomingMessage, onTooLarge: () => void): Request {
   return new Request(`http://localhost${req.url}`, { method, headers, body, duplex: "half" } as RequestInit);
 }
 
+// Reads off whatever a handler left unread. A client still sending when the socket closes
+// gets a broken pipe in place of the response.
+async function discardBody(req: IncomingMessage): Promise<void> {
+  let size = 0;
+  try {
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+      if ((size += chunk.length) > MAX_DISCARD_BYTES) return;
+    }
+  } catch {
+    // The client went away.
+  }
+}
+
 // POST /cron/pr-check stands in for the Worker's scheduled() trigger.
 async function prCheck(request: Request): Promise<Response> {
   if (request.method !== "POST") return Response.json({ error: "POST only" }, { status: 405 });
@@ -100,12 +114,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   const headers = Object.fromEntries(response.headers);
   if (response.status !== 204) headers["content-length"] = String(payload.length);
 
-  // An unread body would corrupt the next request on a kept-alive connection.
+  if (!req.complete) await discardBody(req);
+
+  // A body too big to read off ends the connection.
   if (!req.complete) headers["connection"] = "close";
 
   res.writeHead(response.status, headers);
   res.end(payload);
-  req.resume();
 }
 
 const server = createServer((req, res) => {
