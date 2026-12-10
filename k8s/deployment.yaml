@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: macrofactor-mcp
+spec:
+  # One writer only, since SQLite lives on a single volume.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: macrofactor-mcp
+  template:
+    metadata:
+      labels:
+        app: macrofactor-mcp
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: macrofactor-mcp
+          ports:
+            - name: http
+              containerPort: 8080
+
+          # Optional PUSHCUT_* values arrive through envFrom.
+          envFrom:
+            - secretRef:
+                name: macrofactor-secrets
+
+          # The pod refuses to start without these two.
+          env:
+            - name: INGEST_SECRET
+              valueFrom:
+                secretKeyRef: { name: macrofactor-secrets, key: INGEST_SECRET }
+            - name: MCP_TOKEN
+              valueFrom:
+                secretKeyRef: { name: macrofactor-secrets, key: MCP_TOKEN }
+
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+
+          # Parsing a large export blocks the event loop, so liveness is patient.
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: macrofactor-data
+        - name: tmp
+          emptyDir: {}

@@ -1,0 +1,26 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: macrofactor-mcp
+  annotations:
+    cert-manager.io/cluster-issuer: REPLACE_CLUSTER_ISSUER
+
+    # Read by ingress-nginx only. Other controllers ignore them.
+    nginx.ingress.kubernetes.io/proxy-body-size: "64m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+spec:
+  ingressClassName: REPLACE_INGRESS_CLASS
+  tls:
+    - hosts: [macrofactor.example.com]
+      secretName: macrofactor-tls
+  rules:
+    - host: macrofactor.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: macrofactor-mcp
+                port:
+                  name: http

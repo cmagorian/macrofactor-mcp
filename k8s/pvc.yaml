@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: macrofactor-data
+spec:
+  accessModes: [ReadWriteOnce]
+  # Use block or local storage. SQLite in WAL mode is not safe on NFS.
+  storageClassName: REPLACE_STORAGE_CLASS
+  resources:
+    requests:
+      storage: 1Gi

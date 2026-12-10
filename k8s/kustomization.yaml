@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: macrofactor
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - cronjob.yaml
+images:
+  - name: macrofactor-mcp
+    newName: REPLACE_REGISTRY/macrofactor-mcp
+    newTag: "0.1.0"
