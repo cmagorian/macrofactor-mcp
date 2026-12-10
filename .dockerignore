@@ -1,0 +1,16 @@
+.git
+node_modules
+dist
+k8s
+.wrangler
+.claude
+**/ingest.config.json
+**/connector-url.txt
+**/*.xlsx
+**/*.csv
+**/.env
+**/.env.*
+**/.dev.vars
+**/*.db
+**/*.db-shm
+**/*.db-wal
