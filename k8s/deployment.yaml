@@ -41,6 +41,10 @@ spec:
             # Required on NFS, where WAL can corrupt the database.
             - name: SQLITE_JOURNAL_MODE
               value: DELETE
+            - name: BACKUP_DIR
+              value: /backups
+            - name: BACKUP_KEEP
+              value: "14"
             - name: INGEST_SECRET
               valueFrom:
                 secretKeyRef: { name: macrofactor-secrets, key: INGEST_SECRET }
@@ -71,10 +75,14 @@ spec:
               drop: [ALL]
           volumeMounts:
             - { name: data, mountPath: /data }
+            - { name: backups, mountPath: /backups }
             - { name: tmp, mountPath: /tmp }
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: macrofactor-data-nfs
+        - name: backups
+          persistentVolumeClaim:
+            claimName: macrofactor-backups
         - name: tmp
           emptyDir: {}

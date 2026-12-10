@@ -7,12 +7,14 @@
 // MF_E2E_KEEP=1 leaves the namespace in place for debugging.
 
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { api, readOnlyChecks, writeChecks } from "./checks.mjs";
 import { COUNTS } from "./fixtures.mjs";
@@ -28,13 +30,15 @@ let forward;
 let created = false;
 let work;
 
-// nfs-client retains volumes. Mark the test's own volume for removal with its claim.
-function releaseVolume() {
-  try {
-    const volume = k("get", "pvc", "macrofactor-data-nfs", "-o", "jsonpath={.spec.volumeName}").trim();
-    if (volume) kubectl(["patch", "pv", volume, "-p", '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}']);
-  } catch (e) {
-    console.log(`could not mark the test volume for removal: ${e.message}`);
+// nfs-client retains volumes. Mark the test's own volumes for removal with their claims.
+function releaseVolumes() {
+  for (const claim of ["macrofactor-data-nfs", "macrofactor-backups"]) {
+    try {
+      const volume = k("get", "pvc", claim, "-o", "jsonpath={.spec.volumeName}").trim();
+      if (volume) kubectl(["patch", "pv", volume, "-p", '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}']);
+    } catch (e) {
+      console.log(`could not mark the ${claim} volume for removal: ${e.message}`);
+    }
   }
 }
 
@@ -44,7 +48,7 @@ function cleanup() {
   if (!created) return;
   created = false;
   if (process.env.MF_E2E_KEEP) return console.log(`kept namespace ${NAMESPACE}`);
-  releaseVolume();
+  releaseVolumes();
   kubectl(["delete", "namespace", NAMESPACE, "--wait=false"]);
   console.log(`deleted namespace ${NAMESPACE}`);
 }
@@ -119,12 +123,53 @@ await test("cluster end to end", async (t) => {
     });
 
     await writeChecks(t, target);
+
+    // Sent from inside the cluster, because kubectl port-forward can stall on bodies this large.
+    await t.test("a 55 MB body is accepted and a 70 MB body is refused", () => {
+      const script = `
+        const send = (size) => fetch("http://macrofactor-mcp/upload-export", {
+          method: "POST",
+          headers: { "x-ingest-secret": process.env.INGEST_SECRET },
+          body: Buffer.alloc(size, "a,b,c,d,e,f,g,h\\n"),
+          signal: AbortSignal.timeout(20000),
+        }).then((r) => r.status);
+        (async () => console.log(await send(55e6), await send(70e6)))();
+      `;
+      assert.equal(k("exec", DEPLOYMENT, "--", "node", "-e", script).trim(), "400 413");
+    });
     await readOnlyChecks(t, target);
 
     await t.test("the CronJob reaches the server", () => {
       k("create", "job", "pr-check-e2e", "--from=cronjob/macrofactor-pr-check");
       waitFor("wait", "job/pr-check-e2e", "--for=condition=complete");
       assert.match(k("logs", "job/pr-check-e2e"), /^200 /);
+    });
+
+    // Asynchronous, so open connections are still serviced while the script runs.
+    const restoreScript = async (...args) => (await promisify(execFile)(
+      fileURLToPath(new URL("../../scripts/restore.sh", import.meta.url)),
+      args,
+      { env: { ...process.env, NAMESPACE } },
+    )).stdout;
+
+    await t.test("a backup restores deleted data", async () => {
+      k("create", "job", "backup-e2e", "--from=cronjob/macrofactor-backup");
+      waitFor("wait", "job/backup-e2e", "--for=condition=complete");
+      const file = k("logs", "job/backup-e2e").match(/macrofactor-\d{8}T\d{6}Z\.db/)?.[0];
+      assert.ok(file, "the backup job reported no file");
+      assert.ok((await restoreScript()).includes(file), "the backup is not listed");
+
+      const { request } = api(target);
+      const days = async () => (await (await request("/health")).json()).days;
+      await request("/ingest", { method: "POST", body: JSON.stringify({ secret: target.ingestSecret, op: "clear", tables: ["days"] }) });
+      assert.equal(await days(), 0);
+
+      forward.close();
+      await restoreScript(file);
+      waitForRollout();
+      forward = await portForward(NAMESPACE, "macrofactor-mcp");
+      target.url = forward.url;
+      assert.equal(await days(), COUNTS.days);
     });
 
     await t.test("data survives a restart", async () => {

@@ -1,0 +1,54 @@
+# Nightly database backup at 10:00 UTC.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: macrofactor-backup
+spec:
+  schedule: "0 10 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app: macrofactor-backup
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: macrofactor-mcp
+              command:
+                - node
+                - -e
+                - |
+                  fetch("http://macrofactor-mcp/cron/backup", {
+                    method: "POST",
+                    headers: { "x-ingest-secret": process.env.INGEST_SECRET },
+                  }).then(async (r) => {
+                    console.log(r.status, await r.text());
+                    process.exit(r.ok ? 0 : 1);
+                  });
+              env:
+                - name: INGEST_SECRET
+                  valueFrom:
+                    secretKeyRef: { name: macrofactor-secrets, key: INGEST_SECRET }
+              resources:
+                requests: { cpu: 10m, memory: 64Mi }
+                limits: { cpu: 200m, memory: 128Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]

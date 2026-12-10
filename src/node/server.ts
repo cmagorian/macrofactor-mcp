@@ -5,12 +5,15 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { dirname } from "node:path";
 
 import worker, { type Env } from "../index";
+import { backupDatabase } from "./backup";
 import { D1Database } from "./d1";
 
 const DB_PATH = process.env.DB_PATH || "/data/macrofactor.db";
 const JOURNAL_MODE = process.env.SQLITE_JOURNAL_MODE || "WAL";
 if (JOURNAL_MODE !== "WAL" && JOURNAL_MODE !== "DELETE") throw new Error("SQLITE_JOURNAL_MODE must be WAL or DELETE");
 const PORT = Number(process.env.PORT || 8080);
+const BACKUP_DIR = process.env.BACKUP_DIR;
+const BACKUP_KEEP = Math.max(1, Math.floor(Number(process.env.BACKUP_KEEP)) || 14);
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const MAX_DISCARD_BYTES = 2 * MAX_BODY_BYTES;
 const SHUTDOWN_TIMEOUT_MS = 25_000;
@@ -89,14 +92,29 @@ async function discardBody(req: IncomingMessage): Promise<void> {
   }
 }
 
-// POST /cron/pr-check stands in for the Worker's scheduled() trigger.
-async function prCheck(request: Request): Promise<Response> {
+// Jobs that Kubernetes CronJobs trigger. pr-check stands in for the Worker's scheduled().
+const CRON_JOBS: Record<string, () => Promise<Response>> = {
+  "/cron/pr-check": async () => {
+    await worker.scheduled(undefined, env, ctx);
+    return Response.json({ ok: true });
+  },
+  "/cron/backup": async () => {
+    if (!BACKUP_DIR) return Response.json({ error: "BACKUP_DIR is not set" }, { status: 503 });
+    try {
+      return Response.json({ ok: true, file: await backupDatabase(db, BACKUP_DIR, BACKUP_KEEP) });
+    } catch (e) {
+      console.error("backup failed:", e);
+      return Response.json({ error: "backup failed" }, { status: 500 });
+    }
+  },
+};
+
+async function runCronJob(request: Request, job: () => Promise<Response>): Promise<Response> {
   if (request.method !== "POST") return Response.json({ error: "POST only" }, { status: 405 });
   if (!env.INGEST_SECRET || request.headers.get("x-ingest-secret") !== env.INGEST_SECRET) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
-  await worker.scheduled(undefined, env, ctx);
-  return Response.json({ ok: true });
+  return job();
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -105,10 +123,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   if (!tooLarge) {
     const request = toRequest(req, () => (tooLarge = true));
-    response =
-      new URL(request.url).pathname === "/cron/pr-check"
-        ? await prCheck(request)
-        : await worker.fetch(request, env, ctx);
+    const job = CRON_JOBS[new URL(request.url).pathname];
+    response = job ? await runCronJob(request, job) : await worker.fetch(request, env, ctx);
   }
   if (tooLarge || !response) response = Response.json({ error: "request body too large" }, { status: 413 });
 

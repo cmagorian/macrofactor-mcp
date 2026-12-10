@@ -90,6 +90,11 @@ export class D1Database {
     return this.db.transaction(() => statements.map((s) => s.execute<T>()))();
   }
 
+  // SQLite's online backup, which stays consistent while the server keeps writing.
+  async backupTo(path: string): Promise<void> {
+    await this.db.backup(path);
+  }
+
   close(): void {
     this.db.close();
   }

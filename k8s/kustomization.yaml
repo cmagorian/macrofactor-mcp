@@ -8,7 +8,10 @@ resources:
   - service.yaml
   - ingress.yaml
   - cronjob.yaml
+  - backup-pvc.yaml
+  - backup-cronjob.yaml
+  - restore-cronjob.yaml
 images:
   - name: macrofactor-mcp
     newName: zot.cluster.local:5000/macrofactor/macrofactor-mcp
-    newTag: "0.1.2"
+    newTag: "0.1.3"

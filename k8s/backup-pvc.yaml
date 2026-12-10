@@ -1,0 +1,11 @@
+# Kept apart from the live database's volume.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: macrofactor-backups
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: nfs-client
+  resources:
+    requests:
+      storage: 2Gi

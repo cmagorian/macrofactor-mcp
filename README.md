@@ -193,7 +193,29 @@ The manifests target k3s with Traefik, `nfs-client` storage and a zot registry.
 | Storage | `nfs-client` keeps the database on the NFS server, and keeps it if the PVC is deleted |
 
 The Deployment sets `SQLITE_JOURNAL_MODE=DELETE`, because WAL mode isn't safe on NFS. Keep it set for any
-network storage, and keep one replica. NFS storage is not a backup.
+network storage, and keep one replica.
+
+### Backups
+
+| Setting | Value |
+|---|---|
+| Schedule | Daily at 10:00 UTC (`k8s/backup-cronjob.yaml`) |
+| Location | The `macrofactor-backups` volume, on the same NFS server |
+| Retention | 14 copies (`BACKUP_KEEP`) |
+
+Each copy passes an SQLite integrity check before older ones are pruned. The backups don't survive losing
+the NFS server, so copy them elsewhere if that matters. Nothing alerts you when a backup job fails.
+
+List the backups, then restore one. Restoring stops the server for about a minute and keeps the replaced
+database as `macrofactor.db.before-restore`.
+
+```bash
+scripts/restore.sh
+```
+
+```bash
+scripts/restore.sh <backup-file>
+```
 
 ### 1. Build and push the image
 
@@ -201,11 +223,11 @@ network storage, and keep one replica. NFS storage is not a backup.
 insecure registry if zot serves plain HTTP. The cluster pulls the same image as `zot.cluster.local:5000`.
 
 ```bash
-docker build --platform linux/amd64 -t <registry-address>/macrofactor/macrofactor-mcp:0.1.2 .
+docker build --platform linux/amd64 -t <registry-address>/macrofactor/macrofactor-mcp:0.1.3 .
 ```
 
 ```bash
-docker push <registry-address>/macrofactor/macrofactor-mcp:0.1.2
+docker push <registry-address>/macrofactor/macrofactor-mcp:0.1.3
 ```
 
 ### 2. Create the secret

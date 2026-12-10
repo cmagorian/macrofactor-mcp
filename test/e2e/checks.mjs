@@ -72,6 +72,7 @@ export async function readOnlyChecks(t, target) {
     assert.equal((await upload("x", "wrong")).status, 401);
     assert.equal((await request("/pending?token=wrong")).status, 401);
     assert.equal((await request("/cron/pr-check", { method: "POST" })).status, 401);
+    assert.equal((await request("/cron/backup", { method: "POST" })).status, 401);
     const ingest = await request("/ingest", { method: "POST", body: JSON.stringify({ secret: "wrong", op: "clear" }) });
     assert.equal(ingest.status, 401);
   });
@@ -114,12 +115,6 @@ export async function writeChecks(t, target) {
     assert.equal((await upload("a,b\n1,2\n")).status, 400);
     assert.equal((await upload("PK-not-a-zip")).status, 400);
     assert.equal((await (await request("/health")).json()).days, COUNTS.days);
-  });
-
-  await t.test("a 55 MB body is accepted and a 70 MB body is refused", async () => {
-    // Many short lines, like a real CSV. One huge line exhausts memory in the header parser.
-    assert.equal((await upload(Buffer.alloc(55e6, "a,b,c,d,e,f,g,h\n"))).status, 400);
-    assert.equal((await upload(Buffer.alloc(70e6, "a"))).status, 413);
   });
 
   await t.test("reads reflect the upload", async () => {

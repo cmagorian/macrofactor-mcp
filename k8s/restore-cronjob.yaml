@@ -1,0 +1,74 @@
+# Template for scripts/restore.sh, which creates a Job from it. It never runs on its own.
+# With BACKUP_FILE empty the Job lists the backups. Otherwise it restores that file.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: macrofactor-restore
+spec:
+  schedule: "0 0 1 1 *"
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: macrofactor-restore
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: restore
+              image: macrofactor-mcp
+              command:
+                - node
+                - -e
+                - |
+                  const fs = require("fs");
+                  const Database = require("better-sqlite3");
+                  const file = process.env.BACKUP_FILE;
+                  if (!file) {
+                    console.log(fs.readdirSync("/backups").filter((f) => f.endsWith(".db")).sort().join("\n"));
+                    process.exit(0);
+                  }
+                  const source = `/backups/${file}`;
+                  const copy = new Database(source, { readonly: true, fileMustExist: true });
+                  if (copy.pragma("integrity_check", { simple: true }) !== "ok") throw new Error("backup is damaged");
+                  copy.close();
+
+                  // The replaced database stays beside the restored one.
+                  const live = "/data/macrofactor.db";
+                  if (fs.existsSync(live)) fs.copyFileSync(live, `${live}.before-restore`);
+                  for (const suffix of ["-journal", "-wal", "-shm"]) fs.rmSync(live + suffix, { force: true });
+                  fs.copyFileSync(source, `${live}.restoring`);
+                  fs.renameSync(`${live}.restoring`, live);
+                  console.log(`restored ${file}`);
+              env:
+                - name: BACKUP_FILE
+                  value: ""
+              resources:
+                requests: { cpu: 10m, memory: 64Mi }
+                limits: { cpu: 500m, memory: 256Mi }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - { name: data, mountPath: /data }
+                - { name: backups, mountPath: /backups, readOnly: true }
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: macrofactor-data-nfs
+            - name: backups
+              persistentVolumeClaim:
+                claimName: macrofactor-backups
