@@ -1,18 +1,14 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { McpAgent } from "agents/mcp";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 
 import * as db from "./db";
 import { buildFoodPayload, buildRecipePayload, type LogFoodArgs } from "./nutrients";
 import { handleIngest } from "./ingest";
-import { ImportDO } from "./importer";
-
-export { ImportDO };
+import { handleImport } from "./importer";
 
 export interface Env {
   DB: D1Database;
-  MCP_OBJECT: DurableObjectNamespace;
-  IMPORT_DO: DurableObjectNamespace;
   INGEST_SECRET: string;
   MCP_TOKEN?: string;
   PUSHCUT_WEBHOOK_URL?: string;
@@ -113,10 +109,12 @@ function inferMealLabel(date: string, startHour?: number): string {
   return `Meal [${date}]`;
 }
 
-export class MyMCP extends McpAgent<Env> {
+class MyMCP {
   server = new McpServer({ name: "MacroFactor", version: "0.1.0" });
 
-  async init() {
+  constructor(private env: Env) {}
+
+  init() {
     const DB = () => this.env.DB;
 
     this.server.registerTool(
@@ -1137,6 +1135,44 @@ export class MyMCP extends McpAgent<Env> {
   }
 }
 
+export function buildServer(env: Env): McpServer {
+  const mcp = new MyMCP(env);
+  mcp.init();
+  return mcp.server;
+}
+
+const MCP_CORS = {
+  "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, mcp-session-id, mcp-protocol-version",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Expose-Headers": "mcp-session-id",
+  "Access-Control-Max-Age": "86400",
+};
+
+// Stateless streamable HTTP with a fresh server and transport for every request.
+async function serveMcp(request: Request, env: Env): Promise<Response> {
+  if (request.method === "OPTIONS") return new Response(null, { headers: MCP_CORS });
+
+  // Without sessions there is no server stream to open (GET) or session to end (DELETE).
+  if (request.method !== "POST") {
+    return new Response("method not allowed", { status: 405, headers: { ...MCP_CORS, Allow: "POST, OPTIONS" } });
+  }
+
+  const server = buildServer(env);
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await server.connect(transport);
+  try {
+    const res = await transport.handleRequest(request);
+    for (const [k, v] of Object.entries(MCP_CORS)) res.headers.set(k, v);
+    return res;
+  } finally {
+    await server.close();
+  }
+}
+
 // GET /pending?token=<INGEST_SECRET>
 // Returns (and removes) the oldest queued food as a MacroFactorFood JSON object, so the
 // iPhone Shortcut can feed it straight to "Log by JSON". 204 when nothing is queued.
@@ -1404,8 +1440,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     } else {
       body = await request.arrayBuffer();
     }
-    const stub = env.IMPORT_DO.get(env.IMPORT_DO.idFromName("import"));
-    const doResp = await stub.fetch("https://do.internal/parse", { method: "POST", body });
+    const doResp = await handleImport(env, body);
     // After a NON-SKIPPED import, check for new lift PRs in the background (doesn't block the
     // upload response). Clone so peeking the body here doesn't consume the stream returned to
     // the caller; a duplicate upload (skipped:true) changes no data, so we don't re-scan.
@@ -1437,12 +1472,11 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     }
   }
 
-  // MCP endpoint. If MCP_TOKEN is set, the agent is served natively at the secret
-  // path /mcp/<token> so the authless connector URL is unguessable. No rewriting —
-  // the transport must own the real request path for its streaming to work.
+  // MCP endpoint. If MCP_TOKEN is set, the server answers only at the secret path
+  // /mcp/<token> so the authless connector URL is unguessable.
   const mcpPath = env.MCP_TOKEN ? `/mcp/${env.MCP_TOKEN}` : "/mcp";
   if (url.pathname === mcpPath) {
-    return MyMCP.serve(mcpPath).fetch(request, env, ctx);
+    return serveMcp(request, env);
   }
   if (url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) {
     return new Response("unauthorized", { status: 401 });
