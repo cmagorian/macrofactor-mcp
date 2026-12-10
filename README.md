@@ -95,6 +95,9 @@ tap it and ask Claude `get_pr_alerts` for specifics.
 > muscle it trains**, so per-muscle tonnage overlaps and sums to more than the session's bar
 > tonnage. All correct; they just measure different things (bar load vs. training stimulus).
 
+> This branch runs on Node.js instead of Cloudflare Workers. Skip the Cloudflare setup below and
+> follow [Run on Kubernetes](#run-on-kubernetes).
+
 ## Prerequisites
 
 - **Node.js ≥ 22** (Wrangler requires it — you're warned if not). Use nvm/volta or the
@@ -175,6 +178,86 @@ npx wrangler secret put PUSHCUT_BATCH_WEBHOOK_URL    # for log_foods_batch
 For proactive **PR alerts**, create a Pushcut "New PR" notification and set its webhook:
 ```bash
 npx wrangler secret put PUSHCUT_PR_WEBHOOK_URL
+```
+
+## Run on Kubernetes
+
+The server is a plain Node.js process with a SQLite file. Run **one replica**.
+
+Fill in these placeholders first.
+
+| Placeholder | File | Notes |
+|---|---|---|
+| `REPLACE_REGISTRY` | `k8s/kustomization.yaml` | Where you push the image |
+| `REPLACE_STORAGE_CLASS` | `k8s/pvc.yaml` | Block or local storage, **not NFS** |
+| `REPLACE_INGRESS_CLASS` | `k8s/ingress.yaml` | e.g. `traefik`, `nginx` |
+| `macrofactor.example.com` | `k8s/ingress.yaml` | Your hostname, in both places |
+| `REPLACE_CLUSTER_ISSUER` | `k8s/ingress.yaml` | cert-manager issuer |
+
+Without cert-manager, delete that annotation and create the `macrofactor-tls` secret yourself with
+`kubectl create secret tls`.
+
+### 1. Build and push the image
+
+Match `--platform` to your nodes.
+
+```bash
+docker build --platform linux/amd64 -t <registry>/macrofactor-mcp:0.1.0 .
+```
+
+```bash
+docker push <registry>/macrofactor-mcp:0.1.0
+```
+
+### 2. Create the secret
+
+```bash
+kubectl apply -f k8s/namespace.yaml
+```
+
+```bash
+kubectl -n macrofactor create secret generic macrofactor-secrets --from-literal=INGEST_SECRET="$(openssl rand -hex 24)" --from-literal=MCP_TOKEN="$(openssl rand -hex 24)"
+```
+
+Add `--from-literal=PUSHCUT_WEBHOOK_URL=...` and friends for logging and PR pushes
+([ios-setup.md](./ios-setup.md), with your hostname in place of the `workers.dev` URL). Read a value back with:
+
+```bash
+kubectl -n macrofactor get secret macrofactor-secrets -o jsonpath='{.data.MCP_TOKEN}' | base64 -d
+```
+
+### 3. Deploy
+
+```bash
+kubectl apply -k k8s/
+```
+
+A CronJob calls `POST /cron/pr-check` daily at 08:00 UTC.
+
+### 4. Upload an export
+
+```bash
+MF_WORKER_URL=https://<host> MF_INGEST_SECRET=<INGEST_SECRET> npm run ingest -- path/to/export.xlsx
+```
+
+Uploads are limited to 64 MB.
+
+### 5. Connect Claude
+
+```bash
+claude mcp add --transport http macrofactor https://<host>/mcp/<MCP_TOKEN>
+```
+
+- **Claude.ai** connects from Anthropic's servers, so the Ingress **must be publicly reachable over
+  HTTPS** with a trusted certificate. Add the same URL under Settings → Connectors with no authentication.
+- **Claude Code** works with an internal-only Ingress, as long as your machine can reach it.
+
+The token in the URL is the only thing protecting your data, so treat the URL as a secret.
+
+### Run locally
+
+```bash
+DB_PATH=./local.db INGEST_SECRET=dev MCP_TOKEN=dev npm run dev
 ```
 
 ## Risk
