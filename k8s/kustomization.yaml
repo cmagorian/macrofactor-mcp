@@ -11,4 +11,4 @@ resources:
 images:
   - name: macrofactor-mcp
     newName: zot.cluster.local:5000/macrofactor/macrofactor-mcp
-    newTag: "0.1.0"
+    newTag: "0.1.1"
