@@ -40,17 +40,20 @@ function cleanup() {
 
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => (cleanup(), process.exit(130)));
 
-// Waits in short steps, so each stays inside kubectl's request timeout.
-function waitForRollout() {
+// Retries a short kubectl wait, so each attempt stays inside the request timeout. The long
+// total covers a node pulling the image for the first time.
+function waitFor(...args) {
   for (let attempt = 0; attempt < 9; attempt++) {
     try {
-      return k("rollout", "status", DEPLOYMENT, "--timeout=25s");
+      return k(...args, "--timeout=25s");
     } catch {}
   }
   console.log(k("get", "pods,pvc"));
   console.log(k("get", "events", "--sort-by=.lastTimestamp"));
-  assert.fail("deployment did not become ready");
+  assert.fail(`timed out: kubectl ${args.join(" ")}`);
 }
+
+const waitForRollout = () => waitFor("rollout", "status", DEPLOYMENT);
 
 // There is no current context when kubectl runs inside a pod.
 function contextName() {
@@ -104,12 +107,7 @@ await test("cluster end to end", async (t) => {
 
     await t.test("the CronJob reaches the server", () => {
       k("create", "job", "pr-check-e2e", "--from=cronjob/macrofactor-pr-check");
-      try {
-        kubectl(["-n", NAMESPACE, "wait", "job/pr-check-e2e", "--for=condition=complete", "--timeout=25s"]);
-      } catch (e) {
-        console.log(k("logs", "job/pr-check-e2e"));
-        throw e;
-      }
+      waitFor("wait", "job/pr-check-e2e", "--for=condition=complete");
       assert.match(k("logs", "job/pr-check-e2e"), /^200 /);
     });
 
