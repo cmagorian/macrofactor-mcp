@@ -13,7 +13,9 @@
     "dev": "tsx watch src/node/server.ts",
     "ingest": "node scripts/ingest.mjs",
     "type-check": "tsc --noEmit",
-    "doc-drift": "node scripts/doc-drift.mjs"
+    "doc-drift": "node scripts/doc-drift.mjs",
+    "e2e": "node --test-reporter=spec test/e2e/live.test.mjs",
+    "e2e:cluster": "node --test-reporter=spec test/e2e/cluster.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

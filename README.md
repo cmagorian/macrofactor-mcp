@@ -201,11 +201,11 @@ isn't safe there.
 insecure registry if zot serves plain HTTP. The cluster pulls the same image as `zot.cluster.local:5000`.
 
 ```bash
-docker build --platform linux/amd64 -t <registry-address>/macrofactor/macrofactor-mcp:0.1.0 .
+docker build --platform linux/amd64 -t <registry-address>/macrofactor/macrofactor-mcp:0.1.1 .
 ```
 
 ```bash
-docker push <registry-address>/macrofactor/macrofactor-mcp:0.1.0
+docker push <registry-address>/macrofactor/macrofactor-mcp:0.1.1
 ```
 
 ### 2. Create the secret
@@ -271,6 +271,20 @@ The token in the URL is the only thing protecting your data, so treat the URL as
 ```bash
 DB_PATH=./local.db INGEST_SECRET=dev MCP_TOKEN=dev npm run dev
 ```
+
+## End-to-end tests
+
+Both suites need `npm ci` and `kubectl`.
+
+| Command | Target | Writes |
+|---|---|---|
+| `npm run e2e:cluster` | A throwaway `macrofactor-e2e-*` namespace, deleted afterwards | Yes, to that namespace only |
+| `MF_URL=https://<host> npm run e2e` | Your deployment, through the Ingress | No |
+
+`e2e:cluster` deploys everything in `k8s/` except the Ingress, using the image tag in
+`k8s/kustomization.yaml`. Push that tag first. Set `MF_E2E_KEEP=1` to keep the namespace for debugging.
+
+`e2e` reads the secrets from the cluster unless `MF_INGEST_SECRET` and `MF_MCP_TOKEN` are set.
 
 ## Risk
 
